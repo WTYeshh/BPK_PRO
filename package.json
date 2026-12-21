@@ -1,0 +1,9 @@
+{
+  "name": "insurance-agency-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "uvicorn api.index:app --reload",
+    "start": "uvicorn api.index:app --host 0.0.0.0 --port 8000"
+  }
+}

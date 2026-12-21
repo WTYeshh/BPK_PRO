@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Insurance Agency Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f5f7fb;
+      color: #1f2937;
+      display: flex;
+      min-height: 100vh;
+    }
+    aside {
+      width: 240px;
+      background: #ffffff;
+      border-right: 1px solid #e5e7eb;
+      padding: 24px 16px;
+      flex-shrink: 0;
+    }
+    aside h2 { font-size: 1rem; margin-bottom: 16px; color: #111827; }
+    .filter-group { margin-bottom: 20px; }
+    .filter-group label.group-title {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 8px;
+      color: #374151;
+    }
+    .checkbox-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.875rem;
+      margin-bottom: 6px;
+      cursor: pointer;
+    }
+    main { flex: 1; padding: 28px 32px; max-width: 1200px; }
+    h1 { font-size: 1.75rem; margin-bottom: 24px; }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      padding: 18px 20px;
+    }
+    .card-label { font-size: 0.85rem; color: #6b7280; margin-bottom: 6px; }
+    .card-value { font-size: 1.5rem; font-weight: 700; color: #111827; }
+    .charts {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .panel {
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      padding: 18px 20px;
+    }
+    .panel h3 { font-size: 1rem; margin-bottom: 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    th { font-weight: 600; color: #4b5563; background: #f9fafb; }
+    @media (max-width: 900px) {
+      body { flex-direction: column; }
+      aside { width: 100%; border-right: none; border-bottom: 1px solid #e5e7eb; }
+      .cards, .charts { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <h2>Filters</h2>
+    <div class="filter-group">
+      <label class="group-title">Year</label>
+      <div id="year-filters"></div>
+    </div>
+    <div class="filter-group">
+      <label class="group-title">State</label>
+      <div id="state-filters"></div>
+    </div>
+    <div class="filter-group">
+      <label class="group-title">Product Line</label>
+      <div id="product-line-filters"></div>
+    </div>
+  </aside>
+
+  <main>
+    <h1>Insurance Agency Dashboard</h1>
+
+    <div class="cards">
+      <div class="card">
+        <div class="card-label">Total Premium</div>
+        <div class="card-value" id="total-premium">$0</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Total Losses</div>
+        <div class="card-value" id="total-losses">$0</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Loss Ratio</div>
+        <div class="card-value" id="loss-ratio">0.0%</div>
+      </div>
+    </div>
+
+    <div class="charts">
+      <div class="panel">
+        <h3>Premium by Year</h3>
+        <canvas id="premiumChart"></canvas>
+      </div>
+      <div class="panel">
+        <h3>Loss Ratio by Product</h3>
+        <canvas id="lossRatioChart"></canvas>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Top 10 Agencies by Premium</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Agency ID</th>
+            <th>Written Premium</th>
+            <th>Earned Premium</th>
+            <th>Incurred Losses</th>
+          </tr>
+        </thead>
+        <tbody id="agencies-body"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script>
+    let premiumChart = null;
+    let lossRatioChart = null;
+    let filtersInitialized = false;
+
+    const fmtCurrency = (n) => "$" + Math.round(n).toLocaleString();
+    const fmtPercent = (n) => (n * 100).toFixed(1) + "%";
+
+    function renderCheckboxes(containerId, items, name) {
+      const container = document.getElementById(containerId);
+      container.innerHTML = items
+        .map(
+          (item) => `
+          <label class="checkbox-item">
+            <input type="checkbox" name="${name}" value="${item}" checked />
+            <span>${item}</span>
+          </label>`
+        )
+        .join("");
+
+      container.querySelectorAll("input").forEach((input) => {
+        input.addEventListener("change", loadDashboard);
+      });
+    }
+
+    function getCheckedValues(name) {
+      return Array.from(document.querySelectorAll(`input[name="${name}"]:checked`)).map(
+        (el) => el.value
+      );
+    }
+
+    async function loadDashboard() {
+      const params = new URLSearchParams();
+      if (filtersInitialized) {
+        getCheckedValues("years").forEach((v) => params.append("years", v));
+        getCheckedValues("states").forEach((v) => params.append("states", v));
+        getCheckedValues("product_lines").forEach((v) => params.append("product_lines", v));
+      }
+
+      const res = await fetch(`/api/dashboard?${params.toString()}`);
+      const data = await res.json();
+
+      if (!filtersInitialized) {
+        renderCheckboxes("year-filters", data.filters.years, "years");
+        renderCheckboxes("state-filters", data.filters.states, "states");
+        renderCheckboxes("product-line-filters", data.filters.product_lines, "product_lines");
+        filtersInitialized = true;
+      }
+
+      // Summary cards
+      document.getElementById("total-premium").textContent = fmtCurrency(data.summary.total_premium);
+      document.getElementById("total-losses").textContent = fmtCurrency(data.summary.total_losses);
+      document.getElementById("loss-ratio").textContent = fmtPercent(data.summary.loss_ratio);
+
+      // Line chart: Premium by Year
+      const yearLabels = data.premium_by_year.map((d) => d.STAT_PROFILE_DATE_YEAR);
+      const yearValues = data.premium_by_year.map((d) => d.WRTN_PREM_AMT);
+      if (premiumChart) premiumChart.destroy();
+      premiumChart = new Chart(document.getElementById("premiumChart"), {
+        type: "line",
+        data: {
+          labels: yearLabels,
+          datasets: [{
+            label: "Written Premium",
+            data: yearValues,
+            borderColor: "#2563eb",
+            backgroundColor: "rgba(37, 99, 235, 0.1)",
+            tension: 0.2,
+            fill: true,
+          }],
+        },
+        options: { plugins: { legend: { display: false } } },
+      });
+
+      // Bar chart: Loss Ratio by Product
+      const prodLabels = data.loss_ratio_by_product.map((d) => d.PROD_ABBR);
+      const prodValues = data.loss_ratio_by_product.map((d) => +(d.LOSS_RATIO * 100).toFixed(1));
+      if (lossRatioChart) lossRatioChart.destroy();
+      lossRatioChart = new Chart(document.getElementById("lossRatioChart"), {
+        type: "bar",
+        data: {
+          labels: prodLabels,
+          datasets: [{
+            label: "Loss Ratio (%)",
+            data: prodValues,
+            backgroundColor: "#f59e0b",
+          }],
+        },
+        options: { plugins: { legend: { display: false } } },
+      });
+
+      // Table: Top 10 Agencies
+      const tbody = document.getElementById("agencies-body");
+      tbody.innerHTML = data.top_agencies
+        .map(
+          (row) => `
+          <tr>
+            <td>${row.AGENCY_ID}</td>
+            <td>${fmtCurrency(row.WRTN_PREM_AMT)}</td>
+            <td>${fmtCurrency(row.PRD_ERND_PREM_AMT)}</td>
+            <td>${fmtCurrency(row.PRD_INCRD_LOSSES_AMT)}</td>
+          </tr>`
+        )
+        .join("");
+    }
+
+    loadDashboard();
+  </script>
+</body>
+</html>
